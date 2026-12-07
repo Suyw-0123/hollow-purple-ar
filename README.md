@@ -5,8 +5,9 @@ your left hand, point the rear camera at your right hand (back of the hand towar
 camera, 30–60 cm away) and build the sign step by step:
 
 1. **Make a fist**
-2. **Raise your index finger**: a blue orb appears
-3. **Raise your middle finger**: a red orb appears
+2. **Raise your index finger**, straightened all the way: a blue orb appears
+3. **Raise your middle finger**, straightened all the way and spread from the index
+   finger in a V: a red orb appears
 4. **Press the two fingers together and hold**: the orbs spiral into purple
 5. **Flick forward**: purple flies up into the scene and explodes
 

@@ -278,9 +278,27 @@ body {
   font-weight: 700;
 }
 
+.tutorial-steps li > * {
+  grid-column: 2;
+}
+
 .tutorial-steps strong {
   color: var(--text);
   font-size: 0.95rem;
+}
+
+/* A condition the gesture must meet to be recognized. */
+.tutorial-steps .tutorial-note {
+  margin-top: 4px;
+  color: #e9c8ff;
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.tutorial-steps .tutorial-note::before {
+  content: '⚠ ';
 }
 
 .tutorial-steps span {

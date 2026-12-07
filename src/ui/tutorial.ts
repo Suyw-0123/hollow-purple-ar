@@ -1,10 +1,18 @@
 import type { GestureState } from '../gesture/stateMachine';
 
-const STEPS: readonly { title: string; detail: string }[] = [
+const STEPS: readonly { title: string; detail: string; note?: string }[] = [
   { title: 'Make a fist', detail: 'Back of your right hand toward the camera.' },
-  { title: 'Raise your index finger', detail: 'Blue appears at the fingertip.' },
-  { title: 'Raise your middle finger', detail: 'Red appears next to it.' },
-  { title: 'Press the two fingers together', detail: 'Hold still until the orbs merge into Purple.' },
+  {
+    title: 'Raise your index finger',
+    detail: 'Blue appears at the fingertip.',
+    note: 'Straighten it all the way. A half-bent finger does not count.',
+  },
+  {
+    title: 'Raise your middle finger',
+    detail: 'Red appears next to Blue.',
+    note: 'Straighten it all the way and spread it apart from the index finger in a V.',
+  },
+  { title: 'Press the two fingers together', detail: 'Close the V and hold still until the orbs merge into Purple.' },
   { title: 'Flick forward', detail: 'Snap your fingers toward the scene to fire.' },
 ];
 
@@ -51,13 +59,19 @@ export class Tutorial {
     heading.textContent = 'How to cast';
     const list = document.createElement('ol');
     list.className = 'tutorial-steps';
-    this.items = STEPS.map(({ title, detail }) => {
+    this.items = STEPS.map(({ title, detail, note }) => {
       const item = document.createElement('li');
       const strong = document.createElement('strong');
       strong.textContent = title;
       const span = document.createElement('span');
       span.textContent = detail;
       item.append(strong, span);
+      if (note) {
+        const em = document.createElement('em');
+        em.className = 'tutorial-note';
+        em.textContent = note;
+        item.append(em);
+      }
       return item;
     });
     list.append(...this.items);
