@@ -1,0 +1,29 @@
+{
+  "name": "hollow-purple-ar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "First-person AR hand-sign effect in the browser: rear camera, MediaPipe hand tracking, Three.js effects.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@types/three": "0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}
