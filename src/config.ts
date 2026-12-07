@@ -53,9 +53,10 @@ export const config = {
   // --- Effect timing -----------------------------------------------------------
   orbFadeInMs: 300,
   orbFadeOutMs: 300,
-  mergeMs: 800,
+  /** Blue and Red spiralling into Purple. */
+  mergeMs: 500,
   flightMs: 500,
-  explosionMs: 1500,
+  explosionMs: 1800,
 
   // --- Effect layout (in palms, i.e. multiples of the on-screen palm size) -----
   /** Distance from a fingertip to its orb's center, measured along the finger. */
@@ -97,4 +98,6 @@ export const tunables: readonly Tunable[] = [
   { key: 'filterBeta', min: 0, max: 30, step: 0.1 },
   { key: 'filterDCutoff', min: 0.1, max: 10, step: 0.1 },
   { key: 'orbOffset', min: 0, max: 1, step: 0.01 },
+  { key: 'mergeMs', min: 200, max: 1500, step: 50 },
+  { key: 'explosionMs', min: 800, max: 3000, step: 100 },
 ];

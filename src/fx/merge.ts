@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../gesture/features';
-import { ADDITIVE, getGlowTexture } from './scene';
+import { ADDITIVE, clamp01, getGlowTexture, smoothstep } from './scene';
 
 /** One moment of the merge: where Blue and Red are and how bright things are. */
 export interface MergeFrame {
@@ -14,13 +14,8 @@ export interface MergeFrame {
   purple: number;
 }
 
-const TURNS = 2.25;
+const TURNS = 2;
 const FLASH_MS = 380;
-
-export function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
 
 /** Blue and Red circle each other, spiralling inward and getting brighter, then flash into Purple. */
 export class MergeAnimation {
@@ -37,7 +32,7 @@ export class MergeAnimation {
    * @param radius    Widest orbit radius (screen pixels).
    */
   frame(progress: number, center: Vec2, radius: number): MergeFrame {
-    const p = Math.min(1, Math.max(0, progress));
+    const p = clamp01(progress);
     // Open up quickly so the orbit is visible although the fingers touch, then spiral in.
     const r = radius * Math.min(1, 0.4 + p * 5) * (1 - p * p);
     const a = this.angle + TURNS * 2 * Math.PI * (0.35 * p + 0.65 * p * p);

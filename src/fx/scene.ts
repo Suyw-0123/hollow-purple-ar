@@ -148,6 +148,15 @@ export function getGlowTexture(): THREE.Texture {
   return glowTexture;
 }
 
+export function clamp01(x: number): number {
+  return Math.min(1, Math.max(0, x));
+}
+
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
 /** Shared settings for additive, always-on-top effect materials. */
 export const ADDITIVE = {
   transparent: true,
@@ -155,6 +164,20 @@ export const ADDITIVE = {
   depthTest: false,
   blending: THREE.AdditiveBlending,
 } as const;
+
+/** Soft round point sprite with a white-hot center. Vertex shaders provide vAlpha and vHeat (0–1). */
+export const SOFT_POINT_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  varying float vAlpha;
+  varying float vHeat;
+  void main() {
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float d = dot(c, c);
+    if (d > 1.0) discard;
+    vec3 color = mix(uColor, vec3(1.0), exp(-d * 12.0) * (0.35 + vHeat * 0.55));
+    gl_FragColor = vec4(color, exp(-d * 3.5) * vAlpha);
+  }
+`;
 
 /** Geometry for GPU-animated points: a placeholder position plus random seeds per point. */
 export function seededPoints(count: number, seedSize = 3): THREE.BufferGeometry {

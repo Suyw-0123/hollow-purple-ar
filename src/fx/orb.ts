@@ -1,7 +1,15 @@
 import * as THREE from 'three';
-import { ADDITIVE, getGlowTexture, seededPoints } from './scene';
+import { ADDITIVE, SOFT_POINT_FRAGMENT, getGlowTexture, seededPoints } from './scene';
+import { Trail } from './trail';
 
 export type ParticleMode = 'inward' | 'outward' | 'orbit';
+
+/** Motion trail settings: a fading streak left wherever the orb moves. */
+export interface OrbTrail {
+  color: string;
+  /** Seconds each part of the streak stays visible. */
+  life: number;
+}
 
 export interface OrbStyle {
   /** Body, halo and particle color. */
@@ -22,6 +30,8 @@ export interface OrbStyle {
   intensity: number;
   /** Size pulse amplitude (0.05 = ±5%). */
   pulse: number;
+  /** Streak left behind while the orb moves; omit for none. */
+  trail?: OrbTrail;
 }
 
 /** Blue: particles are pulled in. */
@@ -36,6 +46,7 @@ export const BLUE_STYLE: OrbStyle = {
   halo: 4.2,
   intensity: 1,
   pulse: 0.02,
+  trail: { color: '#3f8cff', life: 0.45 },
 };
 
 /** Red: particles are pushed out. */
@@ -50,6 +61,7 @@ export const RED_STYLE: OrbStyle = {
   halo: 4.2,
   intensity: 1,
   pulse: 0.02,
+  trail: { color: '#ff3a4a', life: 0.45 },
 };
 
 /** Purple: bigger, brighter, particles circle it, slow pulse. */
@@ -162,18 +174,13 @@ const PARTICLE_VERTEX = /* glsl */ `
   }
 `;
 
-export const SOFT_POINT_FRAGMENT = /* glsl */ `
-  uniform vec3 uColor;
-  varying float vAlpha;
-  varying float vHeat;
-  void main() {
-    vec2 c = gl_PointCoord * 2.0 - 1.0;
-    float d = dot(c, c);
-    if (d > 1.0) discard;
-    vec3 color = mix(uColor, vec3(1.0), exp(-d * 12.0) * (0.35 + vHeat * 0.55));
-    gl_FragColor = vec4(color, exp(-d * 3.5) * vAlpha);
-  }
-`;
+// Motion trail tuning, relative to the core radius.
+const TRAIL_CAPACITY = 200;
+/** Distance between trail points; much smaller than a point, so the streak looks continuous. */
+const TRAIL_SPACING = 0.25;
+/** Trail point sprite size; narrower than the halo so the streak stands out from it. */
+const TRAIL_SIZE = 2.4;
+const TRAIL_ALPHA = 0.5;
 
 /**
  * One glowing orb. Blue, Red and Purple are all this component with a different style.
@@ -181,6 +188,8 @@ export const SOFT_POINT_FRAGMENT = /* glsl */ `
  */
 export class Orb {
   readonly group = new THREE.Group();
+  /** Streak in world space behind the orb, if the style has one. */
+  readonly trail: Trail | null;
   /** 0–1, set by the effects controller every frame. */
   opacity = 0;
   /** Extra brightness, e.g. while merging. */
@@ -239,16 +248,19 @@ export class Orb {
       this.group.add(object);
     });
     this.group.visible = false;
+
+    this.trail = style.trail ? new Trail(style.trail.color, TRAIL_CAPACITY, style.trail.life) : null;
+  }
+
+  /** Everything this orb draws; add all of it to the scene. */
+  get objects(): THREE.Object3D[] {
+    return this.trail ? [this.trail.points, this.group] : [this.group];
   }
 
   /** Places the orb at `position` (world units) with a core radius of `radius` CSS pixels. */
   place(position: THREE.Vector3, radius: number): void {
     this.group.position.copy(position);
     this.group.scale.setScalar(Math.max(radius, 0.01));
-  }
-
-  get position(): THREE.Vector3 {
-    return this.group.position;
   }
 
   /**
@@ -260,6 +272,21 @@ export class Orb {
   update(time: number, pixelRatio: number, depth: number, quality: number): void {
     const visible = this.opacity > 0.003;
     this.group.visible = visible;
+    if (this.trail) {
+      if (visible) {
+        const radius = this.group.scale.x;
+        this.trail.follow(
+          this.group.position,
+          radius * TRAIL_SPACING,
+          radius * TRAIL_SIZE * pixelRatio,
+          TRAIL_ALPHA * this.opacity * Math.min(this.boost, 2),
+          time,
+        );
+      } else {
+        this.trail.stop();
+      }
+      this.trail.update(time, depth);
+    }
     if (!visible) return;
 
     const s = this.style;

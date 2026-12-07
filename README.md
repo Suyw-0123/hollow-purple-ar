@@ -61,9 +61,10 @@ The phone needs HTTPS to open the camera, so testing goes through GitHub Pages.
   extended flag per finger, pinch distance, index tip speed and palm size.
 - **Skeleton:** white dots are raw landmarks, the green skeleton is the smoothed one,
   and yellow marks the index and middle fingertips.
-- **Tune:** a slider for every threshold in `src/config.ts`, applied immediately.
-  **Copy** puts the current values on the clipboard as JSON so they can be pasted back
-  into `config.ts`; **Reset** restores the defaults.
+- **Tune:** a slider for every threshold in `src/config.ts`, plus the merge and
+  explosion durations, applied immediately. **Copy** puts the current values on the
+  clipboard as JSON so they can be pasted back into `config.ts`; **Reset** restores
+  the defaults.
 
 ## How it works
 
@@ -86,12 +87,12 @@ Each camera frame goes through the same pipeline (`src/main.ts`):
 | --- | --- | --- |
 | `IDLE` | nothing | fist for 3 frames → `ARMED` |
 | `ARMED` | nothing | only the index finger extended → `BLUE` |
-| `BLUE` | blue orb above the index tip | index + middle extended → `RED` |
-| `RED` | blue + red orbs | middle pulled back → `BLUE`; tips within 0.25 palm for 600 ms → `MERGING` |
-| `MERGING` | orbs spiral together and flash | after 800 ms → `PURPLE` |
+| `BLUE` | blue orb above the index tip, trailing a streak when it moves | index + middle extended → `RED` |
+| `RED` | blue + red orbs, both trailing | middle pulled back → `BLUE`; tips within 0.25 palm for 600 ms → `MERGING` |
+| `MERGING` | orbs spiral together, trails swirling, then flash | after 500 ms → `PURPLE` |
 | `PURPLE` | purple orb on the index tip | flick → `FLYING` |
-| `FLYING` | purple flies into the scene | after 500 ms → `EXPLODING` |
-| `EXPLODING` | flash, shockwave, particles, shake | after 1.5 s → `IDLE` (a new fist is needed) |
+| `FLYING` | purple flies into the scene and flares up | after 500 ms → `EXPLODING` |
+| `EXPLODING` | double flash, god rays, energy sphere, three shockwaves, sparks, embers, zoom punch and shake | after 1.8 s → `IDLE` (a new fist is needed) |
 
 Every gesture transition needs its condition on 3 consecutive frames. From `ARMED` to
 `PURPLE`, an open palm held for 300 ms or losing the hand for 1 s cancels back to `IDLE`.
@@ -130,9 +131,10 @@ src/
     scene.ts           Three.js layer, object-fit: cover coordinate mapping, quality control
     effects.ts         drives all effects from states and events
     orb.ts             glowing orb shared by blue, red and purple
+    trail.ts           fading streak behind moving orbs and the projectile
     merge.ts           merge spiral and flash
-    projectile.ts      flight and trail
-    explosion.ts       explosion, full-screen flash, screen shake
+    projectile.ts      flight into the scene
+    explosion.ts       explosion layers, full-screen flash, screen shake
   ui/
     startScreen.ts     title screen; camera permission is requested on Start
     tutorial.ts        "?" button with the five steps, current step highlighted

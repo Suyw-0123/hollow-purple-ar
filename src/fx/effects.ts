@@ -6,7 +6,7 @@ import { Explosion, ScreenFlash, ScreenShake } from './explosion';
 import { MergeAnimation, MergeFlash } from './merge';
 import { BLUE_STYLE, Orb, PURPLE_STYLE, RED_STYLE } from './orb';
 import { FLIGHT_DEPTH, Projectile } from './projectile';
-import { type CoverTransform, type FxScene, videoToScreen } from './scene';
+import { type CoverTransform, type FxScene, smoothstep, videoToScreen } from './scene';
 
 const { BLUE, RED, MERGING, PURPLE, FLYING, EXPLODING } = GestureState;
 
@@ -106,11 +106,11 @@ export class Effects {
     this.shake = new ScreenShake(shakeElement);
     this.explosion = new Explosion(this.flash, this.shake);
     fx.scene.add(
-      this.blue.group,
-      this.red.group,
-      this.purple.group,
+      ...this.blue.objects,
+      ...this.red.objects,
+      ...this.purple.objects,
       this.mergeFlash.mesh,
-      this.projectile.trail,
+      this.projectile.trail.points,
       this.explosion.group,
     );
   }
@@ -196,9 +196,12 @@ export class Effects {
     if (state !== FLYING && state !== MERGING) fade(this.purple, state === PURPLE);
     this.blue.boost = 1;
     this.red.boost = 1;
+    this.purple.boost = 1;
 
     if (state === FLYING) {
-      this.projectile.fly(now, c.flightMs, this.purple, time, this.fx.pixelRatio, quality);
+      const progress = this.projectile.fly(now, c.flightMs, this.purple, time, this.fx.pixelRatio, quality);
+      // Flares up just before it detonates.
+      this.purple.boost = 1 + 2.5 * smoothstep(0.75, 1, progress);
       return;
     }
 
