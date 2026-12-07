@@ -1,4 +1,5 @@
 import './style.css';
+import { GestureSounds } from './audio/sounds';
 import { CameraError, openCamera, type CameraInfo } from './camera';
 import { config } from './config';
 import { Effects, toHandScreen } from './fx/effects';
@@ -44,9 +45,12 @@ function loadTracker(): Promise<HandTracker> {
 }
 
 const tutorial = new Tutorial(ui);
+const sounds = new GestureSounds(config);
 const startScreen = new StartScreen(ui, () => void start());
 
 async function start(): Promise<void> {
+  // Before the first await, so it still counts as part of the tap.
+  sounds.unlock();
   startScreen.setBusy('Starting the camera…');
   let camera: CameraInfo;
   try {
@@ -137,6 +141,7 @@ function run(tracker: HandTracker, camera: CameraInfo): void {
       events.push(...machine.update(now, features));
     }
     events.push(...machine.tick(now));
+    for (const event of events) sounds.handle(event);
 
     // 6: effects follow the state and the smoothed hand.
     const cover = coverTransform(video.videoWidth, video.videoHeight, fx.width, fx.height);

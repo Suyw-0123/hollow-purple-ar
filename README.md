@@ -8,7 +8,9 @@ camera, 30–60 cm away) and build the sign step by step:
 2. **Raise your index finger**: a blue orb appears
 3. **Raise your middle finger**: a red orb appears
 4. **Press the two fingers together and hold**: the orbs spiral into purple
-5. **Flick forward**: purple flies into the scene and explodes
+5. **Flick forward**: purple flies up into the scene and explodes
+
+Each step has its own sound, so turn the volume up.
 
 Open your hand (or move it out of view for a second) to cancel at any point before firing.
 
@@ -23,6 +25,7 @@ Open your hand (or move it out of view for a second) to cancel at any point befo
   lives in `public/models/`.
 - Three.js on a transparent canvas over the camera video. Glow comes from additive
   blending; there is no full-screen post-processing.
+- Web Audio API for sound, synthesized in code with no audio files
 - Vitest for the gesture logic
 - GitHub Actions → GitHub Pages
 
@@ -103,6 +106,24 @@ A flick (only in `PURPLE`) is any of:
 2. the palm size drops more than 15% within 150 ms (the hand is pushed away);
 3. tracking is lost right after moving faster than half of that speed (motion blur).
 
+### Sound
+
+`audio/sounds.ts` builds every sound from oscillators, filtered noise and a generated
+reverb when it plays:
+
+| Event | Sound |
+| --- | --- |
+| Blue appears (`ARMED` → `BLUE`) | air rushing inward, then a cool chime |
+| Red appears (→ `RED`) | an outward burst over a rising growl |
+| Merge (`MERGING` → `PURPLE`) | two tones climbing together with a speeding tremolo, then a deep whomp and a dark chord when purple forms |
+| Explosion (→ `EXPLODING`) | crack, boom, rumble, a roaring blast wave, a second hit with the second flash, and crackling sparks |
+
+Phone speakers play almost nothing below ~200 Hz, so the low hits are saturated to
+add harmonics the speaker can reproduce. A compressor on the master output keeps the
+explosion from clipping. Cancelling during the merge cuts its sound. Browsers only
+allow sound after a tap, so audio starts with the Start button. On an iPhone with the
+silent switch on, there is no sound.
+
 ### Tuning tips
 
 - The rear camera sees the back of the hand, so in a fist the fingertips are hidden
@@ -112,6 +133,7 @@ A flick (only in `PURPLE`) is any of:
   fast moves, raise `filterBeta`.
 - If normal hand movement fires by accident, raise `flickSpeed` or `pushShrink`. If
   flicks are missed, lower them and watch `speed` in the stats while flicking.
+- `flightLift` sets how far upward the projectile flies (0 = straight into the scene).
 - Play somewhere bright; tracking degrades quickly in dim light.
 
 ## Project structure
@@ -121,6 +143,8 @@ src/
   main.ts              entry point and main loop (requestAnimationFrame)
   config.ts            every threshold and timing parameter, plus slider ranges
   camera.ts            rear camera, permissions and fallback
+  audio/
+    sounds.ts          synthesized sound effects for each gesture event
   tracking/
     handTracker.ts     Hand Landmarker setup, GPU→CPU fallback, per-frame detection
     oneEuroFilter.ts   landmark smoothing
@@ -144,8 +168,9 @@ public/models/hand_landmarker.task
 
 ## Not included
 
-Recording, audio, the front camera and two-handed play are out of scope. Two optional
+Video recording, the front camera and two-handed play are out of scope. Two optional
 ideas are not built yet: recording landmarks in debug mode for replay on a computer, and
 a real bloom pass limited to the orbs on fast phones.
 
-All visuals are generated in code; no footage, sound or character art from the anime is used.
+All visuals and sounds are generated in code; no footage, sound or character art from
+the anime is used.

@@ -67,6 +67,8 @@ export const config = {
   purpleRadius: 0.36,
   /** Sideways drift of the projectile toward the flick direction, as a fraction of the shorter screen side. */
   flightDeflection: 0.12,
+  /** How far above a straight-ahead flight the projectile ends up, as a fraction of the shorter screen side. */
+  flightLift: 0.15,
 };
 
 export type Config = typeof config;
@@ -100,4 +102,5 @@ export const tunables: readonly Tunable[] = [
   { key: 'orbOffset', min: 0, max: 1, step: 0.01 },
   { key: 'mergeMs', min: 200, max: 1500, step: 50 },
   { key: 'explosionMs', min: 800, max: 3000, step: 100 },
+  { key: 'flightLift', min: 0, max: 0.6, step: 0.01 },
 ];

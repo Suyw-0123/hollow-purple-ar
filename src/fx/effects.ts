@@ -171,15 +171,17 @@ export class Effects {
     }
   }
 
-  /** Fires Purple into the scene, drifting a little toward the flick direction. */
+  /** Fires Purple into the scene, rising slightly and drifting a little toward the flick direction. */
   private launch(direction: Vec2, now: number): void {
     const start = this.purplePos ?? { x: this.fx.width / 2, y: this.fx.height / 2 };
     const from = this.fx.toWorld(start);
     const far = this.fx.depth * FLIGHT_DEPTH;
-    // Lateral drift shrinks with perspective, so scale it up to stay visible at the end.
+    // Offsets at the far end shrink with perspective, so scale them up to keep their on-screen size.
     const endScale = this.fx.depth / (this.fx.depth + far);
-    const drift = (this.cfg.flightDeflection * Math.min(this.fx.width, this.fx.height)) / endScale;
-    this.flightEnd.set(from.x + direction.x * drift, from.y - direction.y * drift, -far);
+    const shortSide = Math.min(this.fx.width, this.fx.height);
+    const drift = (this.cfg.flightDeflection * shortSide) / endScale;
+    const lift = (this.cfg.flightLift * shortSide) / endScale;
+    this.flightEnd.set(from.x + direction.x * drift, from.y - direction.y * drift + lift, -far);
     this.projectile.launch(from, this.flightEnd, now);
   }
 
