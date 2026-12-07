@@ -117,6 +117,7 @@ reverb when it plays:
 | Blue appears (`ARMED` → `BLUE`) | air rushing inward, then a cool chime |
 | Red appears (→ `RED`) | an outward burst over a rising growl |
 | Merge (`MERGING` → `PURPLE`) | two tones climbing together with a speeding tremolo, then a deep whomp and a dark chord when purple forms |
+| Flight (→ `FLYING`) | a launch thump, then a roaring whoosh and a fluttering hum that drop in pitch as purple flies away |
 | Explosion (→ `EXPLODING`) | crack, boom, rumble, a roaring blast wave, a second hit with the second flash, and crackling sparks |
 
 Phone speakers play almost nothing below ~200 Hz, so the low hits are saturated to

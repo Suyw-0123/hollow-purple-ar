@@ -5,7 +5,7 @@ import { GestureState, type GestureEvent } from '../gesture/stateMachine';
 // Phone speakers play almost nothing under ~200 Hz, so low hits are saturated to
 // add harmonics that a small speaker can reproduce.
 
-const { ARMED, BLUE, RED, MERGING, PURPLE, EXPLODING } = GestureState;
+const { ARMED, BLUE, RED, MERGING, PURPLE, FLYING, EXPLODING } = GestureState;
 
 /** Exponential ramps cannot reach 0; this is inaudible. */
 const SILENT = 0.0001;
@@ -260,6 +260,54 @@ export function playPurple(bus: SoundBus, t: number): void {
 }
 
 /**
+ * Purple is fired: a launch thump, then a roaring whoosh and an energy hum that both
+ * drop in pitch as it recedes (Doppler). Ends exactly at `duration`, when the explosion
+ * takes over.
+ */
+export function playFlight(bus: SoundBus, t: number, duration: number): void {
+  const end = t + duration;
+  // Ends with a short fade instead of cutting off mid-wave.
+  const fadeOut = (param: AudioParam, level: number) => {
+    param.exponentialRampToValueAtTime(level, end - 0.04);
+    param.linearRampToValueAtTime(0, end);
+  };
+
+  thump(bus, t, 280, 90, 0.6, 0.25);
+  const burst = noise(bus, t, 0.2);
+  const burstLevel = gain(bus);
+  pluck(burstLevel.gain, t, 0.002, 0.8, 0.15);
+  send(bus, burst.connect(filter(bus, 'highpass', 2500)).connect(burstLevel), 0.3);
+
+  const air = noise(bus, t, duration);
+  const band = filter(bus, 'bandpass', 2800, 2.5);
+  glide(band.frequency, t, 2800, 550, duration);
+  const airLevel = gain(bus);
+  airLevel.gain.setValueAtTime(SILENT, t);
+  airLevel.gain.exponentialRampToValueAtTime(3.2, t + 0.04);
+  fadeOut(airLevel.gain, 0.9);
+  send(bus, air.connect(band).connect(airLevel), 0.4);
+
+  // E-flat falling to B-flat below it: Purple's chord root, pulled down as it flies off.
+  const warm = filter(bus, 'lowpass', 2400, 2);
+  glide(warm.frequency, t, 2400, 700, duration);
+  for (const detune of [-10, 10]) {
+    const saw = tone(bus, 'sawtooth', t, duration);
+    saw.detune.value = detune;
+    glide(saw.frequency, t, 311.1, 233.1, duration);
+    saw.connect(warm);
+  }
+  // A fast flutter, like the orb spinning as it goes.
+  const flutter = gain(bus, 0.65);
+  const lfo = tone(bus, 'sine', t, duration, 22);
+  lfo.connect(gain(bus, 0.35)).connect(flutter.gain);
+  const hum = gain(bus);
+  hum.gain.setValueAtTime(SILENT, t);
+  hum.gain.exponentialRampToValueAtTime(0.3, t + 0.03);
+  fadeOut(hum.gain, 0.08);
+  send(bus, warm.connect(flutter).connect(hum), 0.35);
+}
+
+/**
  * Purple explodes: a crack, a saturated boom, rumble and a roaring blast wave, a second
  * hit with the second flash, and sparks crackling while the embers fade.
  */
@@ -306,7 +354,7 @@ export class GestureSounds {
   private bus: SoundBus | null = null;
   private cutMerge: (() => void) | null = null;
 
-  constructor(private readonly cfg: Pick<Config, 'mergeMs'>) {}
+  constructor(private readonly cfg: Pick<Config, 'mergeMs' | 'flightMs'>) {}
 
   /** Creates or resumes audio. Call from a tap: browsers only allow sound after a user gesture. */
   unlock(): void {
@@ -361,6 +409,9 @@ export class GestureSounds {
       case PURPLE:
         this.cutMerge = null;
         playPurple(bus, t);
+        break;
+      case FLYING:
+        playFlight(bus, t, this.cfg.flightMs / 1000);
         break;
       case EXPLODING:
         playExplosion(bus, t);
