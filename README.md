@@ -91,10 +91,10 @@ Each camera frame goes through the same pipeline (`src/main.ts`):
 | --- | --- | --- |
 | `IDLE` | nothing | fist for 3 frames → `ARMED` |
 | `ARMED` | nothing | only the index finger extended → `BLUE` |
-| `BLUE` | blue orb above the index tip: particles and ripples fall into it, and it trails a streak when it moves | index + middle extended → `RED` |
-| `RED` | blue + red orbs; red pushes particles and pulses outward, and lightning between the two grows as the fingers close | middle pulled back → `BLUE`; tips within 0.25 palm for 600 ms → `MERGING` |
+| `BLUE` | blue orb above the index tip: streaks of light and ripples fall into it, and it trails a streak when it moves | index + middle extended → `RED` |
+| `RED` | blue + red orbs; red pushes streaks and pulses outward, and lightning between the two grows as the fingers close | middle pulled back → `BLUE`; tips within 0.25 palm for 600 ms → `MERGING` |
 | `MERGING` | orbs spiral together, trails swirling, then flash | after 500 ms → `PURPLE` |
-| `PURPLE` | purple orb on the index tip, circled by particles and striking out small bolts | flick → `FLYING` |
+| `PURPLE` | purple orb on the index tip, circled by streaks of light and striking out small bolts | flick → `FLYING` |
 | `FLYING` | shock ring and recoil, purple flies into the scene, then the picture darkens and the orb gleams | after 500 ms → `EXPLODING` |
 | `EXPLODING` | double flash, god rays, energy sphere, three shockwaves, sparks, embers, zoom punch and shake | after 1.8 s → `IDLE` (a new fist is needed) |
 
@@ -135,8 +135,8 @@ silent switch on, there is no sound.
   fast moves, raise `filterBeta`.
 - If normal hand movement fires by accident, raise `flickSpeed` or `pushShrink`. If
   flicks are missed, lower them and watch `speed` in the stats while flicking.
-- `particleSpeed` and `particleTailMs` set how fast the particles move and how long their
-  tails are. Tails cover a fixed time, so faster particles also get longer tails.
+- `particleSpeed` and `particleTailMs` set how fast the light streaks move and how long
+  they are. Streaks cover a fixed time, so faster ones are also longer.
 - `flightLift` sets how far upward the projectile flies (0 = straight into the scene).
 - Play somewhere bright; tracking degrades quickly in dim light.
 
@@ -160,7 +160,7 @@ src/
     effects.ts         drives all effects from states and events
     orb.ts             glowing orb shared by blue, red and purple
     aura.ts            each orb's ripples or bolts, and the lightning between blue and red
-    streaks.ts         particles with comet tails, for the orbs and the explosion
+    streaks.ts         curved streaks of light, for the orbs and the explosion
     trail.ts           fading streak behind moving orbs and the projectile
     merge.ts           merge spiral and flash
     accents.ts         shock ring (purple forms, launch) and the gleam before the blast

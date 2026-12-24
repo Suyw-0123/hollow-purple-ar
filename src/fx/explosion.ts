@@ -254,8 +254,8 @@ const TAIL_SEGMENTS = 3;
 const PARTICLE_LAYERS = [
   { count: 110, color: '#b46bff', motion: SPARK_MOTION, reach: 0.6, width: 0.003 },
   { count: 50, color: '#ff6be0', motion: SPARK_MOTION, reach: 0.6, width: 0.003 },
-  { count: 420, color: '#b964ff', motion: BURST_MOTION, reach: 0.55, width: 0.01 },
-  { count: 160, color: '#e4b3ff', motion: EMBER_MOTION, reach: 0.5, width: 0.008 },
+  { count: 420, color: '#b964ff', motion: BURST_MOTION, reach: 0.55, width: 0.0055 },
+  { count: 160, color: '#e4b3ff', motion: EMBER_MOTION, reach: 0.5, width: 0.0045 },
 ] as const;
 const RING_DELAYS_MS = [0, 120, 260];
 const RING_MS = 1100;

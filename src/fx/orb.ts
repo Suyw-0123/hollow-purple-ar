@@ -25,7 +25,7 @@ export interface OrbStyle {
   particleCount: number;
   /** How far particles reach, in core radii. */
   spread: number;
-  /** Half the width of a particle, in core radii. */
+  /** Half the width of a particle's streak, in core radii. */
   particleSize: number;
   /** Halo size, in core radii. */
   halo: number;
@@ -45,7 +45,7 @@ export const BLUE_STYLE: OrbStyle = {
   particleMode: 'inward',
   particleCount: 150,
   spread: 2.7,
-  particleSize: 0.15,
+  particleSize: 0.1,
   halo: 4.2,
   intensity: 1,
   pulse: 0.02,
@@ -60,7 +60,7 @@ export const RED_STYLE: OrbStyle = {
   particleMode: 'outward',
   particleCount: 150,
   spread: 2.7,
-  particleSize: 0.15,
+  particleSize: 0.1,
   halo: 4.2,
   intensity: 1,
   pulse: 0.02,
@@ -75,7 +75,7 @@ export const PURPLE_STYLE: OrbStyle = {
   particleMode: 'orbit',
   particleCount: 240,
   spread: 3,
-  particleSize: 0.13,
+  particleSize: 0.085,
   halo: 5,
   intensity: 1.3,
   pulse: 0.06,
@@ -154,7 +154,7 @@ const PARTICLE_MOTION: Record<ParticleMode, string> = {
     }
     void look(out float alpha, out float heat, out float size) {
       float p = phase(0.0);
-      alpha = (1.0 - p) * smoothstep(0.0, 0.08, p);
+      alpha = (1.0 - p * p) * smoothstep(0.0, 0.08, p);
       heat = aSeed.z;
       size = 0.45 + aSeed.z * 0.9;
     }

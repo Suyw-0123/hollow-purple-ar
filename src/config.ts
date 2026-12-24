@@ -61,8 +61,8 @@ export const config = {
   // --- Particles -----------------------------------------------------------------
   /** Speed multiplier for every orb and explosion particle. */
   particleSpeed: 1.8,
-  /** How much of its recent path each particle's tail covers. Faster particles get longer tails. */
-  particleTailMs: 140,
+  /** How much of its recent path each particle's streak covers. Only the streak is drawn. */
+  particleTailMs: 200,
 
   // --- Effect layout (in palms, i.e. multiples of the on-screen palm size) -----
   /** Distance from a fingertip to its orb's center, measured along the finger. */
