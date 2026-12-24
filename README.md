@@ -91,10 +91,10 @@ Each camera frame goes through the same pipeline (`src/main.ts`):
 | --- | --- | --- |
 | `IDLE` | nothing | fist for 3 frames → `ARMED` |
 | `ARMED` | nothing | only the index finger extended → `BLUE` |
-| `BLUE` | blue orb above the index tip: ripples fall into it, streaks of light spiral mostly inward, and it trails a streak when it moves | index + middle extended → `RED` |
-| `RED` | blue + red orbs; red sends pulses outward and its streaks spiral mostly outward, and lightning between the two grows as the fingers close | middle pulled back → `BLUE`; tips within 0.25 palm for 600 ms → `MERGING` |
+| `BLUE` | blue orb above the index tip: ripples fall into it, streaks of light spiral inward, and it trails a streak when it moves | index + middle extended → `RED` |
+| `RED` | blue + red orbs; red sends pulses outward and its streaks fly outward, and lightning between the two grows as the fingers close | middle pulled back → `BLUE`; tips within 0.25 palm for 600 ms → `MERGING` |
 | `MERGING` | orbs spiral together, trails swirling, then flash | after 500 ms → `PURPLE` |
-| `PURPLE` | purple orb on the index tip, with streaks spiraling both in and out, and striking out small bolts | flick → `FLYING` |
+| `PURPLE` | purple orb on the index tip, with streaks randomly spiraling in or out, and striking out small bolts | flick → `FLYING` |
 | `FLYING` | shock ring and recoil, purple flies into the scene, then the picture darkens and the orb gleams | after 500 ms → `EXPLODING` |
 | `EXPLODING` | double flash, god rays, energy sphere, three shockwaves, sparks, embers, zoom punch and shake | after 1.8 s → `IDLE` (a new fist is needed) |
 
@@ -137,8 +137,8 @@ silent switch on, there is no sound.
   flicks are missed, lower them and watch `speed` in the stats while flicking.
 - `particleSpeed` and `particleTailMs` set how fast the light streaks move and how long
   they are. Streaks cover a fixed time, so faster ones are also longer.
-- `outward` in each orb's style (`fx/orb.ts`) is the share of streaks that spiral out
-  rather than in.
+- `outward` in each orb's style (`fx/orb.ts`) is the chance that a streak goes out rather
+  than in: 0 for blue, 1 for red and 0.5 for purple.
 - `flightLift` sets how far upward the projectile flies (0 = straight into the scene).
 - Play somewhere bright; tracking degrades quickly in dim light.
 

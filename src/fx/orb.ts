@@ -21,8 +21,10 @@ export interface OrbStyle {
   /** Ripples or bolts around the core. */
   aura: AuraKind;
   particleCount: number;
-  /** Share of particles that spiral outward (0-1); the rest spiral inward. Each one is random. */
+  /** Chance that a particle spirals outward: 0 is all inward, 1 all outward, between is random. */
   outward: number;
+  /** How far a particle turns around the core in its life, in radians (each varies by up to 40%). */
+  turn: number;
   /** Life of a particle, relative to Blue and Red. */
   life: number;
   /** How far the spirals may lean out of the screen plane, in radians. */
@@ -41,14 +43,15 @@ export interface OrbStyle {
   trail?: OrbTrail;
 }
 
-/** Blue: particles mostly gather. */
+/** Blue: attraction. Every particle spirals inward. */
 export const BLUE_STYLE: OrbStyle = {
   color: '#2f7dff',
   core: '#e3f1ff',
   particle: '#7cc8ff',
   aura: 'inward',
   particleCount: 150,
-  outward: 0.3,
+  outward: 0,
+  turn: 2.6,
   life: 1,
   tilt: 0,
   spread: 2.7,
@@ -59,14 +62,15 @@ export const BLUE_STYLE: OrbStyle = {
   trail: { color: '#3f8cff', life: 0.45 },
 };
 
-/** Red: particles mostly scatter. */
+/** Red: repulsion. Every particle flies outward, turning only a little. */
 export const RED_STYLE: OrbStyle = {
   color: '#ff2b3a',
   core: '#fff0e6',
   particle: '#ff7a55',
   aura: 'outward',
   particleCount: 150,
-  outward: 0.7,
+  outward: 1,
+  turn: 0.8,
   life: 1,
   tilt: 0,
   spread: 2.7,
@@ -77,7 +81,7 @@ export const RED_STYLE: OrbStyle = {
   trail: { color: '#ff3a4a', life: 0.45 },
 };
 
-/** Purple: bigger, brighter, slow pulse. Blue and Red combined, so particles gather and scatter equally. */
+/** Purple: bigger, brighter, slow pulse. Blue and Red combined: particles randomly gather or scatter. */
 export const PURPLE_STYLE: OrbStyle = {
   color: '#9d3dff',
   core: '#f7ecff',
@@ -85,6 +89,7 @@ export const PURPLE_STYLE: OrbStyle = {
   aura: 'bolts',
   particleCount: 240,
   outward: 0.5,
+  turn: 2.7,
   life: 1.6,
   tilt: 1.1,
   spread: 3,
@@ -138,6 +143,7 @@ const CORE_FRAGMENT = /* glsl */ `
 const SPIRAL_MOTION = /* glsl */ `
   uniform float uSpread;
   uniform float uOutward;
+  uniform float uTurn;
   uniform float uLife;
   uniform float uTilt;
 
@@ -159,7 +165,7 @@ const SPIRAL_MOTION = /* glsl */ `
     float outer = uSpread * (0.6 + 0.65 * roll(2.0));
     // Scattering slows down as it leaves; gathering speeds up as it falls.
     float r = scatters() ? mix(0.5, outer, pow(p, 0.7)) : mix(outer, 0.45, p * p);
-    float a = roll(3.0) * 6.2831853 + p * mix(1.6, 3.8, roll(4.0));
+    float a = roll(3.0) * 6.2831853 + p * uTurn * mix(0.6, 1.4, roll(4.0));
     vec2 flat2 = vec2(cos(a), sin(a)) * r;
     // Lean the spiral over around a random axis.
     float lean = (roll(5.0) * 2.0 - 1.0) * uTilt;
@@ -230,6 +236,7 @@ export class Orb {
     this.particles = new Streaks(style.particleCount, style.particle, SPIRAL_MOTION, TAIL_SEGMENTS, {
       uSpread: { value: style.spread },
       uOutward: { value: style.outward },
+      uTurn: { value: style.turn },
       uLife: { value: style.life },
       uTilt: { value: style.tilt },
     });
