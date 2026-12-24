@@ -181,7 +181,7 @@ const PARTICLE_MOTION: Record<ParticleMode, string> = {
 };
 
 /** Enough for a tight orbit to look curved. */
-const TAIL_SEGMENTS = 6;
+const TAIL_SEGMENTS = 12;
 
 // Motion trail tuning, relative to the core radius.
 const TRAIL_CAPACITY = 200;
