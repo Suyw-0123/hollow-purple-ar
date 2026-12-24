@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import type { Config } from '../config';
 import { Landmark, distance2d, type Vec2, type Vec3 } from '../gesture/features';
 import { GestureState, type GestureEvent } from '../gesture/stateMachine';
+import { Glint, ShockRing } from './accents';
+import { LightningArc } from './aura';
 import { Explosion, ScreenFlash, ScreenShake } from './explosion';
 import { MergeAnimation, MergeFlash } from './merge';
 import { BLUE_STYLE, Orb, PURPLE_STYLE, RED_STYLE } from './orb';
 import { FLIGHT_DEPTH, Projectile } from './projectile';
-import { type CoverTransform, type FxScene, smoothstep, videoToScreen } from './scene';
+import { type CoverTransform, type FxScene, clamp01, smoothstep, videoToScreen } from './scene';
 
 const { BLUE, RED, MERGING, PURPLE, FLYING, EXPLODING } = GestureState;
 
@@ -82,6 +84,9 @@ export class Effects {
   private readonly merge = new MergeAnimation();
   private readonly mergeFlash = new MergeFlash();
   private readonly projectile = new Projectile();
+  private readonly arc = new LightningArc();
+  private readonly ring = new ShockRing();
+  private readonly glint = new Glint();
   private readonly flash: ScreenFlash;
   private readonly shake: ScreenShake;
   private readonly explosion: Explosion;
@@ -111,6 +116,9 @@ export class Effects {
       ...this.purple.objects,
       this.mergeFlash.mesh,
       this.projectile.trail.points,
+      this.arc.mesh,
+      this.ring.mesh,
+      this.glint.mesh,
       this.explosion.group,
     );
   }
@@ -140,10 +148,14 @@ export class Effects {
     this.layout(now, dt, state, enteredAt, time, quality);
 
     const { pixelRatio, depth } = this.fx;
-    for (const orb of [this.blue, this.red, this.purple]) orb.update(time, pixelRatio, depth, quality);
+    const particles = { speed: this.cfg.particleSpeed, tail: this.cfg.particleTailMs / 1000, quality };
+    for (const orb of [this.blue, this.red, this.purple]) orb.update(time, pixelRatio, depth, particles);
+    this.updateArc(time, state);
+    this.updateOmen(now, state, enteredAt);
+    this.ring.update(now);
     this.mergeFlash.update(now);
     this.projectile.updateTrail(time, depth);
-    this.explosion.update(now, pixelRatio, depth, quality);
+    this.explosion.update(now, particles);
     this.flash.update(now);
     this.shake.update(now);
   }
@@ -160,6 +172,7 @@ export class Effects {
     } else if (event.from === MERGING && event.to === PURPLE && this.purplePos) {
       this.mergeFlash.trigger(this.fx.toWorld(this.purplePos), this.cfg.purpleRadius * this.palm * 4, now);
       this.flash.trigger(this.purplePos, 0.35, 380, now);
+      this.ring.trigger(this.fx.toWorld(this.purplePos), this.cfg.purpleRadius * this.palm * 5, now);
       this.blue.opacity = 0;
       this.red.opacity = 0;
       this.purple.opacity = 1;
@@ -183,6 +196,29 @@ export class Effects {
     const lift = (this.cfg.flightLift * shortSide) / endScale;
     this.flightEnd.set(from.x + direction.x * drift, from.y - direction.y * drift + lift, -far);
     this.projectile.launch(from, this.flightEnd, now);
+    // Recoil.
+    this.ring.trigger(from, this.cfg.purpleRadius * this.palm * 6, now);
+    this.shake.trigger(shortSide * 0.018, 220, now);
+  }
+
+  /** Lightning between Blue and Red: faint with the fingers spread, fierce as they close. */
+  private updateArc(time: number, state: GestureState): void {
+    let strength = 0;
+    if (state === MERGING) strength = 1;
+    else if (state === RED && this.hand) {
+      const gap = distance2d(this.hand.indexTip, this.hand.middleTip) / Math.max(this.hand.palm, 1);
+      strength = 1 - 0.85 * smoothstep(0.3, 0.75, gap);
+    }
+    strength *= Math.min(this.blue.opacity, this.red.opacity);
+    this.arc.update(time, this.blue.group.position, this.red.group.position, this.blue.group.scale.x, strength);
+  }
+
+  /** The beat before the blast: the world goes dark and the distant orb gleams. */
+  private updateOmen(now: number, state: GestureState, enteredAt: number): void {
+    const progress = state === FLYING ? clamp01((now - enteredAt) / this.cfg.flightMs) : 0;
+    this.flash.dim(0.6 * smoothstep(0.35, 0.9, progress));
+    const at = this.fx.toWorld(this.fx.toScreen(this.purple.group.position));
+    this.glint.update(at, 0.55 * Math.min(this.fx.width, this.fx.height), smoothstep(0.6, 1, progress));
   }
 
   /** Positions, sizes and fades of the three orbs for this frame. */

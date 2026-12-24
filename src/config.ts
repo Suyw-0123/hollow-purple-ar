@@ -58,6 +58,12 @@ export const config = {
   flightMs: 500,
   explosionMs: 1800,
 
+  // --- Particles -----------------------------------------------------------------
+  /** Speed multiplier for every orb and explosion particle. */
+  particleSpeed: 1.8,
+  /** How much of its recent path each particle's tail covers. Faster particles get longer tails. */
+  particleTailMs: 140,
+
   // --- Effect layout (in palms, i.e. multiples of the on-screen palm size) -----
   /** Distance from a fingertip to its orb's center, measured along the finger. */
   orbOffset: 0.3,
@@ -103,4 +109,6 @@ export const tunables: readonly Tunable[] = [
   { key: 'mergeMs', min: 200, max: 1500, step: 50 },
   { key: 'explosionMs', min: 800, max: 3000, step: 100 },
   { key: 'flightLift', min: 0, max: 0.6, step: 0.01 },
+  { key: 'particleSpeed', min: 0.2, max: 5, step: 0.1 },
+  { key: 'particleTailMs', min: 0, max: 500, step: 10 },
 ];

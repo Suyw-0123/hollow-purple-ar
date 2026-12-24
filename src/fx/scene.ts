@@ -179,13 +179,20 @@ export const SOFT_POINT_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Geometry for GPU-animated points: a placeholder position plus random seeds per point. */
-export function seededPoints(count: number, seedSize = 3): THREE.BufferGeometry {
-  const geometry = new THREE.BufferGeometry();
-  // three.js takes the vertex count from `position`; the shaders compute the real positions.
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-  const seeds = new Float32Array(count * seedSize);
-  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
-  geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, seedSize));
-  return geometry;
+const QUAD_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+export type ShaderQuad = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+
+/** An additive square of radius 1 facing the camera; the fragment shader gets `vUv` (0-1). */
+export function shaderQuad(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): ShaderQuad {
+  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VERTEX, fragmentShader, ...ADDITIVE });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  mesh.frustumCulled = false;
+  return mesh;
 }

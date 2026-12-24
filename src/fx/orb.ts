@@ -1,8 +1,11 @@
 import * as THREE from 'three';
-import { ADDITIVE, SOFT_POINT_FRAGMENT, getGlowTexture, seededPoints } from './scene';
+import { Aura, type AuraKind } from './aura';
+import { ADDITIVE, getGlowTexture, shaderQuad, type ShaderQuad } from './scene';
+import { Streaks, type ParticleFrame } from './streaks';
 import { Trail } from './trail';
 
-export type ParticleMode = 'inward' | 'outward' | 'orbit';
+/** The orb's nature: how its particles move, and which aura it has. */
+export type ParticleMode = AuraKind;
 
 /** Motion trail settings: a fading streak left wherever the orb moves. */
 export interface OrbTrail {
@@ -22,7 +25,7 @@ export interface OrbStyle {
   particleCount: number;
   /** How far particles reach, in core radii. */
   spread: number;
-  /** Particle diameter, in core radii. */
+  /** Half the width of a particle, in core radii. */
   particleSize: number;
   /** Halo size, in core radii. */
   halo: number;
@@ -40,7 +43,7 @@ export const BLUE_STYLE: OrbStyle = {
   core: '#e3f1ff',
   particle: '#7cc8ff',
   particleMode: 'inward',
-  particleCount: 220,
+  particleCount: 150,
   spread: 2.7,
   particleSize: 0.15,
   halo: 4.2,
@@ -55,7 +58,7 @@ export const RED_STYLE: OrbStyle = {
   core: '#fff0e6',
   particle: '#ff7a55',
   particleMode: 'outward',
-  particleCount: 220,
+  particleCount: 150,
   spread: 2.7,
   particleSize: 0.15,
   halo: 4.2,
@@ -70,23 +73,13 @@ export const PURPLE_STYLE: OrbStyle = {
   core: '#f7ecff',
   particle: '#d39bff',
   particleMode: 'orbit',
-  particleCount: 360,
+  particleCount: 240,
   spread: 3,
   particleSize: 0.13,
   halo: 5,
   intensity: 1.3,
   pulse: 0.06,
 };
-
-const MODE_INDEX: Record<ParticleMode, number> = { inward: 0, outward: 1, orbit: 2 };
-
-const QUAD_VERTEX = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
 
 /** A glowing ball: hot center, soft falloff and a swirl of value noise. */
 const CORE_FRAGMENT = /* glsl */ `
@@ -125,54 +118,70 @@ const CORE_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Particles in core-radius units; their motion depends on uMode (0 inward, 1 outward, 2 orbit). */
-const PARTICLE_VERTEX = /* glsl */ `
-  attribute vec3 aSeed;
-  uniform float uTime;
-  uniform float uMode;
+/** Particles that live, die and start over; `phase` is how far through its life one is (0-1). */
+const CYCLE = /* glsl */ `
   uniform float uSpread;
-  uniform float uSize;
-  uniform float uDepth;
-  uniform float uOpacity;
-  varying float vAlpha;
-  varying float vHeat;
+  float life() { return (0.9 + aSeed.z * 0.9) / uSpeed; }
+  float phase(float back) { return fract(uTime / life() + aSeed.x) - back / life(); }
+  float age() { return phase(0.0) * life(); }
+  vec3 polar(float angle, float r) { return vec3(cos(angle) * r, sin(angle) * r, 0.0); }
+`;
 
-  void main() {
-    float life = 0.9 + aSeed.z * 0.9;
-    float phase = fract(uTime / life + aSeed.x);
-    float angle = aSeed.y * 6.2831853;
-    vec3 pos;
-    float alpha;
-    if (uMode < 0.5) {
-      // Pulled from the edge of the field into the core, spinning faster as it falls.
-      float r = mix(uSpread, 0.45, phase * phase);
-      float a = angle + phase * 2.6;
-      pos = vec3(cos(a) * r, sin(a) * r, 0.0);
-      alpha = smoothstep(0.0, 0.3, phase) * (1.0 - smoothstep(0.85, 1.0, phase));
-    } else if (uMode < 1.5) {
-      // Sprayed out from the surface, fading as it leaves.
-      float r = mix(0.6, uSpread * 1.25, sqrt(phase));
-      float a = angle + phase * 0.8;
-      pos = vec3(cos(a) * r, sin(a) * r, 0.0);
-      alpha = (1.0 - phase) * smoothstep(0.0, 0.08, phase);
-    } else {
-      // Tilted rings circling the core in both directions.
-      float speed = (1.4 + aSeed.z * 2.0) * (aSeed.x > 0.5 ? 1.0 : -1.0);
-      float a = angle + uTime * speed;
+/** Particle motion in core radii (see Streaks). */
+const PARTICLE_MOTION: Record<ParticleMode, string> = {
+  // Pulled from the edge of the field into the core, spinning faster as it falls.
+  inward: /* glsl */ `
+    ${CYCLE}
+    vec3 motion(float back) {
+      float p = phase(back);
+      // Different starting distances, so the field has no hard outer edge.
+      float start = uSpread * (0.65 + 0.5 * fract(aSeed.x * 7.13));
+      return polar(aSeed.y * 6.2831853 + p * 2.6, mix(start, 0.45, p * p));
+    }
+    void look(out float alpha, out float heat, out float size) {
+      float p = phase(0.0);
+      alpha = smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.85, 1.0, p));
+      heat = aSeed.z;
+      size = 0.45 + aSeed.z * 0.9;
+    }
+  `,
+  // Sprayed out from the surface, fading as it leaves.
+  outward: /* glsl */ `
+    ${CYCLE}
+    vec3 motion(float back) {
+      float p = max(phase(back), 0.0);
+      return polar(aSeed.y * 6.2831853 + p * 0.8, mix(0.6, uSpread * 1.25, pow(p, 0.7)));
+    }
+    void look(out float alpha, out float heat, out float size) {
+      float p = phase(0.0);
+      alpha = (1.0 - p) * smoothstep(0.0, 0.08, p);
+      heat = aSeed.z;
+      size = 0.45 + aSeed.z * 0.9;
+    }
+  `,
+  // Tilted rings circling the core in both directions.
+  orbit: /* glsl */ `
+    uniform float uSpread;
+    float age() { return 1e3; }
+    vec3 motion(float back) {
+      float turn = (1.4 + aSeed.z * 2.0) * (aSeed.x > 0.5 ? 1.0 : -1.0);
+      float a = aSeed.y * 6.2831853 + (uTime - back) * uSpeed * turn;
       float r = 1.15 + fract(aSeed.x * 7.13) * (uSpread - 1.15);
       float tilt = (aSeed.z - 0.5) * 2.6;
       float roll = aSeed.y * 3.14159;
       vec3 ring = vec3(cos(a) * r, sin(a) * r * cos(tilt), sin(a) * r * sin(tilt));
-      pos = vec3(ring.x * cos(roll) - ring.y * sin(roll), ring.x * sin(roll) + ring.y * cos(roll), ring.z);
-      alpha = 0.55 + 0.45 * sin(uTime * 4.0 + aSeed.y * 40.0);
+      return vec3(ring.x * cos(roll) - ring.y * sin(roll), ring.x * sin(roll) + ring.y * cos(roll), ring.z);
     }
-    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = uSize * (0.45 + aSeed.z * 0.9) * (uDepth / max(-mv.z, 1.0));
-    vAlpha = alpha * uOpacity;
-    vHeat = aSeed.z;
-  }
-`;
+    void look(out float alpha, out float heat, out float size) {
+      alpha = 0.55 + 0.45 * sin(uTime * 4.0 + aSeed.y * 40.0);
+      heat = aSeed.z;
+      size = 0.45 + aSeed.z * 0.9;
+    }
+  `,
+};
+
+/** Enough for a tight orbit to look curved. */
+const TAIL_SEGMENTS = 6;
 
 // Motion trail tuning, relative to the core radius.
 const TRAIL_CAPACITY = 200;
@@ -195,54 +204,34 @@ export class Orb {
   /** Extra brightness, e.g. while merging. */
   boost = 1;
 
-  private readonly core: THREE.Mesh;
+  private readonly core: ShaderQuad;
   private readonly halo: THREE.Mesh;
-  private readonly coreMaterial: THREE.ShaderMaterial;
+  private readonly aura: Aura;
   private readonly haloMaterial: THREE.MeshBasicMaterial;
-  private readonly particleMaterial: THREE.ShaderMaterial;
-  private readonly particleGeometry: THREE.BufferGeometry;
+  private readonly particles: Streaks;
   private readonly haloColor: THREE.Color;
 
   constructor(readonly style: OrbStyle) {
-    const quad = new THREE.PlaneGeometry(2, 2);
     this.haloColor = new THREE.Color(style.color);
 
     this.haloMaterial = new THREE.MeshBasicMaterial({ map: getGlowTexture(), color: style.color, ...ADDITIVE });
-    this.halo = new THREE.Mesh(quad, this.haloMaterial);
+    this.halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.haloMaterial);
+    this.aura = new Aura(style.particleMode, style.particle);
 
-    this.coreMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color(style.color) },
-        uCore: { value: new THREE.Color(style.core) },
-        uTime: { value: 0 },
-        uOpacity: { value: 0 },
-        uIntensity: { value: style.intensity },
-        uSeed: { value: Math.random() * 50 },
-      },
-      vertexShader: QUAD_VERTEX,
-      fragmentShader: CORE_FRAGMENT,
-      ...ADDITIVE,
+    this.core = shaderQuad(CORE_FRAGMENT, {
+      uColor: { value: new THREE.Color(style.color) },
+      uCore: { value: new THREE.Color(style.core) },
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uIntensity: { value: style.intensity },
+      uSeed: { value: Math.random() * 50 },
     });
-    this.core = new THREE.Mesh(quad, this.coreMaterial);
 
-    this.particleGeometry = seededPoints(style.particleCount);
-    this.particleMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color(style.particle) },
-        uTime: { value: 0 },
-        uMode: { value: MODE_INDEX[style.particleMode] },
-        uSpread: { value: style.spread },
-        uSize: { value: 1 },
-        uDepth: { value: 1 },
-        uOpacity: { value: 0 },
-      },
-      vertexShader: PARTICLE_VERTEX,
-      fragmentShader: SOFT_POINT_FRAGMENT,
-      ...ADDITIVE,
+    this.particles = new Streaks(style.particleCount, style.particle, PARTICLE_MOTION[style.particleMode], TAIL_SEGMENTS, {
+      uSpread: { value: style.spread },
     });
-    const particles = new THREE.Points(this.particleGeometry, this.particleMaterial);
 
-    [this.halo, this.core, particles].forEach((object, order) => {
+    [this.halo, this.aura.mesh, this.core, this.particles.mesh].forEach((object, order) => {
       object.frustumCulled = false;
       object.renderOrder = order;
       this.group.add(object);
@@ -265,11 +254,10 @@ export class Orb {
 
   /**
    * @param time        Effect clock in seconds.
-   * @param pixelRatio  Renderer pixel ratio (point sizes are in device pixels).
+   * @param pixelRatio  Renderer pixel ratio (trail point sizes are in device pixels).
    * @param depth       Camera distance to the z = 0 plane.
-   * @param quality     Fraction of particles to draw.
    */
-  update(time: number, pixelRatio: number, depth: number, quality: number): void {
+  update(time: number, pixelRatio: number, depth: number, frame: ParticleFrame): void {
     const visible = this.opacity > 0.003;
     this.group.visible = visible;
     if (this.trail) {
@@ -295,7 +283,7 @@ export class Orb {
     this.core.scale.setScalar(pulse);
     this.halo.scale.setScalar(s.halo * pulse);
 
-    const core = this.coreMaterial.uniforms;
+    const core = this.core.material.uniforms;
     core.uTime.value = time;
     core.uOpacity.value = this.opacity;
     core.uIntensity.value = intensity;
@@ -303,12 +291,11 @@ export class Orb {
     this.haloMaterial.color.copy(this.haloColor).multiplyScalar(intensity * 1.25);
     this.haloMaterial.opacity = 0.9 * this.opacity;
 
-    const particles = this.particleMaterial.uniforms;
-    particles.uTime.value = time;
-    particles.uOpacity.value = this.opacity * Math.min(1.5, this.boost);
-    // The soft falloff only shows about half of each point sprite, so draw sprites at twice the size.
-    particles.uSize.value = s.particleSize * this.group.scale.x * pixelRatio * 2;
-    particles.uDepth.value = depth;
-    this.particleGeometry.setDrawRange(0, Math.max(1, Math.round(s.particleCount * quality)));
+    this.aura.update(time, this.opacity);
+    // The first thing to go on a phone that struggles.
+    this.aura.mesh.visible = frame.quality >= 0.5;
+
+    this.particles.uniforms.uOpacity.value = this.opacity * Math.min(1.5, this.boost);
+    this.particles.update(time, s.particleSize * this.group.scale.x, frame);
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../gesture/features';
-import { ADDITIVE, SOFT_POINT_FRAGMENT, clamp01, getGlowTexture, seededPoints, smoothstep } from './scene';
+import { ADDITIVE, clamp01, getGlowTexture, shaderQuad, smoothstep, type ShaderQuad } from './scene';
+import { Streaks, type ParticleFrame } from './streaks';
 
 /** When the flash's second, smaller pulse peaks (with the last secondary pop), and how wide it is (ms). */
 const ECHO_AT_MS = 380;
@@ -17,8 +18,14 @@ export class ScreenFlash {
   private peak = 0;
   private echo = 0;
   private shown = false;
+  private dimLevel = 0;
 
   constructor(private readonly element: HTMLElement) {}
+
+  /** Darkens the camera picture (0-1) while no flash is running, so the next flash hits harder. */
+  dim(level: number): void {
+    this.dimLevel = level;
+  }
 
   /**
    * @param origin  Brightest point, in screen pixels.
@@ -41,7 +48,7 @@ export class ScreenFlash {
     const hold = Math.min(90, this.duration * 0.1);
     let level = 0;
     if (t >= 0 && t < this.duration) {
-      if (t < rise) level = t / rise;
+      if (t < rise) level = 0.5 + 0.5 * (t / rise);
       else if (t < rise + hold) level = 1;
       else {
         // Drops fast so the shockwave shows, then leaves a faint tint until the end.
@@ -52,6 +59,10 @@ export class ScreenFlash {
       level = Math.min(1, level + this.echo * Math.exp(-e * e));
     }
     level *= this.peak;
+    if (level < this.dimLevel) {
+      this.element.style.background = '#06000f';
+      level = this.dimLevel;
+    }
     if (level > 0.002) {
       this.element.style.opacity = level.toFixed(3);
       this.shown = true;
@@ -100,14 +111,6 @@ export class ScreenShake {
     this.shaking = true;
   }
 }
-
-const QUAD_VERTEX = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
 
 /**
  * Everything radial in one full-screen pass: god rays, an energy sphere and three
@@ -182,102 +185,78 @@ const FIELD_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Fast streaks shooting outward; each is a quad stretched along its direction of travel. */
-const SPARK_VERTEX = /* glsl */ `
-  attribute vec3 aSeed;
-  uniform float uTime;
+/** Everything in the explosion starts at once and lives for a share of its duration. */
+const BLAST = /* glsl */ `
   uniform float uDuration;
   uniform float uReach;
-  uniform float uWidth;
-  varying vec2 vUv;
-  varying float vAlpha;
-  varying float vHue;
-  void main() {
+  float age() { return uTime; }
+  float clock(float back) { return (uTime - back) * uSpeed; }
+`;
+
+/** Sparks: straight, fast lines shooting outward. */
+const SPARK_MOTION = /* glsl */ `
+  ${BLAST}
+  vec3 motion(float back) {
     float angle = aSeed.x * 6.2831853;
-    vec2 dir = vec2(cos(angle), sin(angle));
-    float speed = mix(0.35, 1.0, aSeed.y);
-    float decay = exp(-uTime * 3.2);
-    float dist = speed * uReach * (1.0 - decay);
-    // Long while fast, short once it slows down.
-    float len = max(speed * uReach * 3.2 * decay * 0.07, uWidth * 1.5);
-    float along = dist - (0.5 - position.x) * len;
-    vec2 across = vec2(-dir.y, dir.x) * position.y * uWidth * (0.6 + aSeed.z * 0.8);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(dir * along + across, 0.0, 1.0);
-    vUv = uv;
+    float dist = mix(0.35, 1.0, aSeed.y) * uReach * (1.0 - exp(-clock(back) * 3.2));
+    return vec3(cos(angle) * dist, sin(angle) * dist, 0.0);
+  }
+  void look(out float alpha, out float heat, out float size) {
     float life = clamp(uTime / (uDuration * mix(0.35, 0.75, aSeed.z)), 0.0, 1.0);
-    vAlpha = (1.0 - life) * (1.0 - life);
-    vHue = aSeed.z;
+    alpha = (1.0 - life) * (1.0 - life);
+    heat = 1.0;
+    size = 0.6 + aSeed.z * 0.8;
   }
 `;
 
-const SPARK_FRAGMENT = /* glsl */ `
-  uniform vec3 uColor;
-  uniform vec3 uAccent;
-  varying vec2 vUv;
-  varying float vAlpha;
-  varying float vHue;
-  void main() {
-    float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
-    float head = vUv.x;
-    vec3 tint = mix(uColor, uAccent, step(0.7, vHue));
-    vec3 color = mix(tint, vec3(1.0), head * head * across);
-    gl_FragColor = vec4(color, pow(across, 1.6) * head * vAlpha);
-  }
-`;
-
-/** Glitter: random directions on a flattened sphere, decelerating, fading. */
-const BURST_VERTEX = /* glsl */ `
-  attribute vec3 aSeed;
-  uniform float uTime;
-  uniform float uDuration;
-  uniform float uReach;
-  uniform float uSize;
-  uniform float uDepth;
-  varying float vAlpha;
-  varying float vHeat;
-  void main() {
+/** Glitter: random directions on a flattened sphere, bursting out and then drifting on. */
+const BURST_MOTION = /* glsl */ `
+  ${BLAST}
+  float pace() { return mix(0.15, 1.0, pow(aSeed.z, 0.6)); }
+  vec3 motion(float back) {
     float theta = aSeed.x * 6.2831853;
     float cz = aSeed.y * 2.0 - 1.0;
     float sz = sqrt(1.0 - cz * cz);
-    vec3 dir = vec3(cos(theta) * sz, sin(theta) * sz, cz * 0.35);
-    float speed = mix(0.15, 1.0, pow(aSeed.z, 0.6));
-    vec3 pos = dir * speed * uReach * (1.0 - exp(-uTime * 3.5));
-    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-    gl_Position = projectionMatrix * mv;
+    float t = clock(back);
+    return vec3(cos(theta) * sz, sin(theta) * sz, cz * 0.35) * pace() * uReach * (1.0 - exp(-t * 3.5) + 0.3 * t);
+  }
+  void look(out float alpha, out float heat, out float size) {
     float life = clamp(uTime / (uDuration * mix(0.45, 1.0, fract(aSeed.x * 13.7))), 0.0, 1.0);
-    vAlpha = (1.0 - life) * (1.0 - life);
-    vHeat = 1.0 - speed;
-    gl_PointSize = uSize * mix(0.5, 1.5, fract(aSeed.y * 9.1)) * (1.0 - 0.4 * life) * (uDepth / max(-mv.z, 1.0));
+    alpha = (1.0 - life) * (1.0 - life);
+    heat = 1.0 - pace();
+    size = mix(0.5, 1.5, fract(aSeed.y * 9.1)) * (1.0 - 0.4 * life);
   }
 `;
 
-/** Embers: slow, twinkling sparks that drift out and float up until the very end. */
-const EMBER_VERTEX = /* glsl */ `
-  attribute vec3 aSeed;
-  uniform float uTime;
-  uniform float uDuration;
-  uniform float uReach;
-  uniform float uSize;
-  uniform float uDepth;
-  varying float vAlpha;
-  varying float vHeat;
-  void main() {
+/** Embers: slower, twinkling sparks that drift out and float up until the very end. */
+const EMBER_MOTION = /* glsl */ `
+  ${BLAST}
+  vec3 motion(float back) {
     float angle = aSeed.x * 6.2831853;
-    float dist = uReach * (0.1 + 0.6 * aSeed.y) * (1.0 - exp(-uTime * 1.8));
-    float rise = uReach * 0.1 * uTime * (0.4 + aSeed.z);
-    vec4 mv = modelViewMatrix * vec4(cos(angle) * dist, sin(angle) * dist + rise, 0.0, 1.0);
-    gl_Position = projectionMatrix * mv;
+    float t = clock(back);
+    float dist = uReach * (0.1 + 0.6 * aSeed.y) * (1.0 - exp(-t * 1.8));
+    float rise = uReach * 0.2 * t * (0.4 + aSeed.z);
+    return vec3(cos(angle) * dist, sin(angle) * dist + rise, 0.0);
+  }
+  void look(out float alpha, out float heat, out float size) {
     float life = clamp(uTime / uDuration, 0.0, 1.0);
     float twinkle = 0.5 + 0.5 * sin(uTime * (9.0 + aSeed.z * 12.0) + aSeed.x * 40.0);
-    vAlpha = smoothstep(0.05, 0.2, life) * (1.0 - life) * twinkle;
-    vHeat = aSeed.z;
-    gl_PointSize = uSize * (0.5 + aSeed.z) * (uDepth / max(-mv.z, 1.0));
+    alpha = smoothstep(0.05, 0.2, life) * (1.0 - life) * twinkle;
+    heat = aSeed.z;
+    size = 0.5 + aSeed.z;
   }
 `;
 
-const SPARK_COUNT = 160;
-const BURST_COUNT = 700;
-const EMBER_COUNT = 220;
+/** Explosion particles fly almost straight, so a few segments are enough. */
+const TAIL_SEGMENTS = 3;
+
+/** The explosion's particle layers. Reach and width are fractions of the screen diagonal. */
+const PARTICLE_LAYERS = [
+  { count: 110, color: '#b46bff', motion: SPARK_MOTION, reach: 0.6, width: 0.003 },
+  { count: 50, color: '#ff6be0', motion: SPARK_MOTION, reach: 0.6, width: 0.003 },
+  { count: 420, color: '#b964ff', motion: BURST_MOTION, reach: 0.55, width: 0.01 },
+  { count: 160, color: '#e4b3ff', motion: EMBER_MOTION, reach: 0.5, width: 0.008 },
+] as const;
 const RING_DELAYS_MS = [0, 120, 260];
 const RING_MS = 1100;
 /** Largest shockwave radius, as a fraction of the screen diagonal. */
@@ -312,17 +291,14 @@ function glowSprite(color: string, brightness: number): { mesh: THREE.Mesh; mate
  */
 export class Explosion {
   readonly group = new THREE.Group();
-  private readonly field: THREE.Mesh;
-  private readonly fieldMaterial: THREE.ShaderMaterial;
+  private readonly field: ShaderQuad;
   private readonly core = glowSprite('#ffffff', 2.2);
   private readonly fireball = glowSprite('#c58cff', 1.5);
   private readonly pops = POP_COLORS.map((color) => glowSprite(color, 1.6));
-  private readonly sparkGeometry = new THREE.InstancedBufferGeometry();
-  private readonly sparkMaterial: THREE.ShaderMaterial;
-  private readonly burstGeometry = seededPoints(BURST_COUNT);
-  private readonly burstMaterial: THREE.ShaderMaterial;
-  private readonly emberGeometry = seededPoints(EMBER_COUNT);
-  private readonly emberMaterial: THREE.ShaderMaterial;
+  private readonly particles = PARTICLE_LAYERS.map((layer) => ({
+    layer,
+    streaks: new Streaks(layer.count, layer.color, layer.motion, TAIL_SEGMENTS, { uDuration: { value: 1 }, uReach: { value: 1 } }),
+  }));
   private startedAt = -Infinity;
   private duration = 1800;
   private size = 1000;
@@ -331,69 +307,24 @@ export class Explosion {
     private readonly flash: ScreenFlash,
     private readonly shake: ScreenShake,
   ) {
-    this.fieldMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uSeed: { value: 0 },
-        uRings: { value: new THREE.Vector3() },
-        uRingAlpha: { value: new THREE.Vector3() },
-        uSphere: { value: 0 },
-        uSphereAlpha: { value: 0 },
-        uRays: { value: 0 },
-        uRayReach: { value: 0 },
-      },
-      vertexShader: QUAD_VERTEX,
-      fragmentShader: FIELD_FRAGMENT,
-      ...ADDITIVE,
-    });
-    this.field = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fieldMaterial);
-
-    const quad = new THREE.PlaneGeometry(1, 1);
-    this.sparkGeometry.setIndex(quad.index);
-    this.sparkGeometry.setAttribute('position', quad.getAttribute('position'));
-    this.sparkGeometry.setAttribute('uv', quad.getAttribute('uv'));
-    const seeds = new Float32Array(SPARK_COUNT * 3);
-    for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
-    this.sparkGeometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 3));
-    this.sparkMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color('#b46bff') },
-        uAccent: { value: new THREE.Color('#ff6be0') },
-        uTime: { value: 0 },
-        uDuration: { value: 1 },
-        uReach: { value: 1 },
-        uWidth: { value: 4 },
-      },
-      vertexShader: SPARK_VERTEX,
-      fragmentShader: SPARK_FRAGMENT,
-      ...ADDITIVE,
-    });
-    const sparks = new THREE.Mesh(this.sparkGeometry, this.sparkMaterial);
-
-    const pointUniforms = (color: string) => ({
-      uColor: { value: new THREE.Color(color) },
+    this.field = shaderQuad(FIELD_FRAGMENT, {
       uTime: { value: 0 },
-      uDuration: { value: 1 },
-      uReach: { value: 1 },
-      uSize: { value: 1 },
-      uDepth: { value: 1 },
+      uSeed: { value: 0 },
+      uRings: { value: new THREE.Vector3() },
+      uRingAlpha: { value: new THREE.Vector3() },
+      uSphere: { value: 0 },
+      uSphereAlpha: { value: 0 },
+      uRays: { value: 0 },
+      uRayReach: { value: 0 },
     });
-    this.burstMaterial = new THREE.ShaderMaterial({
-      uniforms: pointUniforms('#b964ff'),
-      vertexShader: BURST_VERTEX,
-      fragmentShader: SOFT_POINT_FRAGMENT,
-      ...ADDITIVE,
-    });
-    this.emberMaterial = new THREE.ShaderMaterial({
-      uniforms: pointUniforms('#e4b3ff'),
-      vertexShader: EMBER_VERTEX,
-      fragmentShader: SOFT_POINT_FRAGMENT,
-      ...ADDITIVE,
-    });
-    const burst = new THREE.Points(this.burstGeometry, this.burstMaterial);
-    const embers = new THREE.Points(this.emberGeometry, this.emberMaterial);
 
-    const layers = [this.field, this.fireball.mesh, ...this.pops.map((p) => p.mesh), this.core.mesh, sparks, burst, embers];
+    const layers = [
+      this.field,
+      this.fireball.mesh,
+      ...this.pops.map((p) => p.mesh),
+      this.core.mesh,
+      ...this.particles.map((p) => p.streaks.mesh),
+    ];
     layers.forEach((object, i) => {
       object.frustumCulled = false;
       object.renderOrder = 20 + i;
@@ -412,7 +343,7 @@ export class Explosion {
     this.size = size;
     this.duration = durationMs;
     this.startedAt = now;
-    this.fieldMaterial.uniforms.uSeed.value = Math.random() * 100;
+    this.field.material.uniforms.uSeed.value = Math.random() * 100;
     // Secondary pops land at random spots around the center.
     for (const pop of this.pops) {
       const angle = Math.random() * Math.PI * 2;
@@ -423,14 +354,14 @@ export class Explosion {
     this.shake.trigger(Math.min(26, size * 0.022), 750, now);
   }
 
-  update(now: number, pixelRatio: number, depth: number, quality: number): void {
+  update(now: number, frame: ParticleFrame): void {
     const ms = now - this.startedAt;
     this.group.visible = ms >= 0 && ms < this.duration;
     if (!this.group.visible) return;
     const size = this.size;
     const seconds = ms / 1000;
 
-    const field = this.fieldMaterial.uniforms;
+    const field = this.field.material.uniforms;
     const [a, b, c] = [ringProgress(0, ms), ringProgress(1, ms), ringProgress(2, ms)];
     field.uTime.value = seconds;
     field.uRings.value.set(RING_REACH * easeOut(a, 2), RING_REACH * easeOut(b, 2), RING_REACH * easeOut(c, 2));
@@ -455,37 +386,10 @@ export class Explosion {
       pop.material.opacity = (1 - clamp01(k)) ** 2;
     });
 
-    const spark = this.sparkMaterial.uniforms;
-    spark.uTime.value = seconds;
-    spark.uDuration.value = this.duration / 1000;
-    spark.uReach.value = size * 0.6;
-    spark.uWidth.value = Math.max(3, size * 0.004);
-    this.sparkGeometry.instanceCount = Math.max(1, Math.round(SPARK_COUNT * quality));
-
-    const points = { seconds, pixelRatio, depth, quality };
-    this.updatePoints(this.burstMaterial, this.burstGeometry, BURST_COUNT, 0.55, 0.012, points);
-    this.updatePoints(this.emberMaterial, this.emberGeometry, EMBER_COUNT, 0.5, 0.009, points);
-  }
-
-  /**
-   * @param reach  How far the points travel, as a fraction of the screen diagonal.
-   * @param pointSize  Point size, as a fraction of the screen diagonal.
-   */
-  private updatePoints(
-    material: THREE.ShaderMaterial,
-    geometry: THREE.BufferGeometry,
-    count: number,
-    reach: number,
-    pointSize: number,
-    frame: { seconds: number; pixelRatio: number; depth: number; quality: number },
-  ): void {
-    const u = material.uniforms;
-    u.uTime.value = frame.seconds;
-    u.uDuration.value = this.duration / 1000;
-    u.uReach.value = this.size * reach;
-    // The soft falloff only shows about half of each sprite, so draw sprites at twice the size.
-    u.uSize.value = Math.max(5, this.size * pointSize) * frame.pixelRatio * 2;
-    u.uDepth.value = frame.depth;
-    geometry.setDrawRange(0, Math.max(1, Math.round(count * frame.quality)));
+    for (const { layer, streaks } of this.particles) {
+      streaks.uniforms.uDuration.value = this.duration / 1000;
+      streaks.uniforms.uReach.value = size * layer.reach;
+      streaks.update(seconds, size * layer.width, frame);
+    }
   }
 }
