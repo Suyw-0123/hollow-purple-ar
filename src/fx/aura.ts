@@ -61,7 +61,7 @@ const AURA_LIGHT = {
     }
   `,
   // Unstable power: short bolts strike out of the core in random directions.
-  orbit: /* glsl */ `
+  bolts: /* glsl */ `
     ${LIGHTNING}
     float aura(vec2 p, float r) {
       float light = 0.0;

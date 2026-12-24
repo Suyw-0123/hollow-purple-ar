@@ -4,9 +4,6 @@ import { ADDITIVE, getGlowTexture, shaderQuad, type ShaderQuad } from './scene';
 import { Streaks, type ParticleFrame } from './streaks';
 import { Trail } from './trail';
 
-/** The orb's nature: how its particles move, and which aura it has. */
-export type ParticleMode = AuraKind;
-
 /** Motion trail settings: a fading streak left wherever the orb moves. */
 export interface OrbTrail {
   color: string;
@@ -21,8 +18,15 @@ export interface OrbStyle {
   core: string;
   /** Particle tint. */
   particle: string;
-  particleMode: ParticleMode;
+  /** Ripples or bolts around the core. */
+  aura: AuraKind;
   particleCount: number;
+  /** Share of particles that spiral outward (0-1); the rest spiral inward. Each one is random. */
+  outward: number;
+  /** Life of a particle, relative to Blue and Red. */
+  life: number;
+  /** How far the spirals may lean out of the screen plane, in radians. */
+  tilt: number;
   /** How far particles reach, in core radii. */
   spread: number;
   /** Half the width of a particle's streak, in core radii. */
@@ -37,13 +41,16 @@ export interface OrbStyle {
   trail?: OrbTrail;
 }
 
-/** Blue: particles are pulled in. */
+/** Blue: particles mostly gather. */
 export const BLUE_STYLE: OrbStyle = {
   color: '#2f7dff',
   core: '#e3f1ff',
   particle: '#7cc8ff',
-  particleMode: 'inward',
+  aura: 'inward',
   particleCount: 150,
+  outward: 0.3,
+  life: 1,
+  tilt: 0,
   spread: 2.7,
   particleSize: 0.1,
   halo: 4.2,
@@ -52,13 +59,16 @@ export const BLUE_STYLE: OrbStyle = {
   trail: { color: '#3f8cff', life: 0.45 },
 };
 
-/** Red: particles are pushed out. */
+/** Red: particles mostly scatter. */
 export const RED_STYLE: OrbStyle = {
   color: '#ff2b3a',
   core: '#fff0e6',
   particle: '#ff7a55',
-  particleMode: 'outward',
+  aura: 'outward',
   particleCount: 150,
+  outward: 0.7,
+  life: 1,
+  tilt: 0,
   spread: 2.7,
   particleSize: 0.1,
   halo: 4.2,
@@ -67,13 +77,16 @@ export const RED_STYLE: OrbStyle = {
   trail: { color: '#ff3a4a', life: 0.45 },
 };
 
-/** Purple: bigger, brighter, particles circle it, slow pulse. */
+/** Purple: bigger, brighter, slow pulse. Blue and Red combined, so particles gather and scatter equally. */
 export const PURPLE_STYLE: OrbStyle = {
   color: '#9d3dff',
   core: '#f7ecff',
   particle: '#d39bff',
-  particleMode: 'orbit',
+  aura: 'bolts',
   particleCount: 240,
+  outward: 0.5,
+  life: 1.6,
+  tilt: 1.1,
   spread: 3,
   particleSize: 0.085,
   halo: 5,
@@ -118,69 +131,56 @@ const CORE_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Particles that live, die and start over; `phase` is how far through its life one is (0-1). */
-const CYCLE = /* glsl */ `
+/**
+ * Particles spiral either out of the core or into it, in core radii (see Streaks). When
+ * one dies it starts over, and `roll` gives it a new random path for that life.
+ */
+const SPIRAL_MOTION = /* glsl */ `
   uniform float uSpread;
-  float life() { return (0.9 + aSeed.z * 0.9) / uSpeed; }
-  float phase(float back) { return fract(uTime / life() + aSeed.x) - back / life(); }
+  uniform float uOutward;
+  uniform float uLife;
+  uniform float uTilt;
+
+  float life() { return (0.9 + aSeed.z * 0.9) * uLife / uSpeed; }
+  float lives() { return uTime / life() + aSeed.x; }
+  /** How far through its life the particle was, 0-1. */
+  float phase(float back) { return fract(lives()) - back / life(); }
   float age() { return phase(0.0) * life(); }
-  vec3 polar(float angle, float r) { return vec3(cos(angle) * r, sin(angle) * r, 0.0); }
+
+  /** A random number that stays the same for one life. Different ids are independent. */
+  float roll(float id) {
+    float number = mod(floor(lives()), 61.0);
+    return fract(sin(dot(vec3(aSeed.xy * 41.0, number + id * 17.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  }
+  bool scatters() { return roll(1.0) < uOutward; }
+
+  vec3 motion(float back) {
+    float p = clamp(phase(back), 0.0, 1.02);
+    float outer = uSpread * (0.6 + 0.65 * roll(2.0));
+    // Scattering slows down as it leaves; gathering speeds up as it falls.
+    float r = scatters() ? mix(0.5, outer, pow(p, 0.7)) : mix(outer, 0.45, p * p);
+    float a = roll(3.0) * 6.2831853 + p * mix(1.6, 3.8, roll(4.0));
+    vec2 flat2 = vec2(cos(a), sin(a)) * r;
+    // Lean the spiral over around a random axis.
+    float lean = (roll(5.0) * 2.0 - 1.0) * uTilt;
+    float axis = roll(6.0) * 3.1415927;
+    vec2 u = vec2(cos(axis), sin(axis));
+    vec2 v = vec2(-u.y, u.x);
+    float across = dot(flat2, v);
+    return vec3(u * dot(flat2, u) + v * across * cos(lean), across * sin(lean));
+  }
+
+  void look(out float alpha, out float heat, out float size) {
+    float p = phase(0.0);
+    alpha = scatters()
+      ? smoothstep(0.0, 0.08, p) * (1.0 - p * p)
+      : smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.85, 1.0, p));
+    heat = aSeed.z;
+    size = 0.45 + aSeed.z * 0.9;
+  }
 `;
 
-/** Particle motion in core radii (see Streaks). */
-const PARTICLE_MOTION: Record<ParticleMode, string> = {
-  // Pulled from the edge of the field into the core, spinning faster as it falls.
-  inward: /* glsl */ `
-    ${CYCLE}
-    vec3 motion(float back) {
-      float p = phase(back);
-      // Different starting distances, so the field has no hard outer edge.
-      float start = uSpread * (0.65 + 0.5 * fract(aSeed.x * 7.13));
-      return polar(aSeed.y * 6.2831853 + p * 2.6, mix(start, 0.45, p * p));
-    }
-    void look(out float alpha, out float heat, out float size) {
-      float p = phase(0.0);
-      alpha = smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.85, 1.0, p));
-      heat = aSeed.z;
-      size = 0.45 + aSeed.z * 0.9;
-    }
-  `,
-  // Sprayed out from the surface, fading as it leaves.
-  outward: /* glsl */ `
-    ${CYCLE}
-    vec3 motion(float back) {
-      float p = max(phase(back), 0.0);
-      return polar(aSeed.y * 6.2831853 + p * 0.8, mix(0.6, uSpread * 1.25, pow(p, 0.7)));
-    }
-    void look(out float alpha, out float heat, out float size) {
-      float p = phase(0.0);
-      alpha = (1.0 - p * p) * smoothstep(0.0, 0.08, p);
-      heat = aSeed.z;
-      size = 0.45 + aSeed.z * 0.9;
-    }
-  `,
-  // Tilted rings circling the core in both directions.
-  orbit: /* glsl */ `
-    uniform float uSpread;
-    float age() { return 1e3; }
-    vec3 motion(float back) {
-      float turn = (1.4 + aSeed.z * 2.0) * (aSeed.x > 0.5 ? 1.0 : -1.0);
-      float a = aSeed.y * 6.2831853 + (uTime - back) * uSpeed * turn;
-      float r = 1.15 + fract(aSeed.x * 7.13) * (uSpread - 1.15);
-      float tilt = (aSeed.z - 0.5) * 2.6;
-      float roll = aSeed.y * 3.14159;
-      vec3 ring = vec3(cos(a) * r, sin(a) * r * cos(tilt), sin(a) * r * sin(tilt));
-      return vec3(ring.x * cos(roll) - ring.y * sin(roll), ring.x * sin(roll) + ring.y * cos(roll), ring.z);
-    }
-    void look(out float alpha, out float heat, out float size) {
-      alpha = 0.55 + 0.45 * sin(uTime * 4.0 + aSeed.y * 40.0);
-      heat = aSeed.z;
-      size = 0.45 + aSeed.z * 0.9;
-    }
-  `,
-};
-
-/** Enough for a tight orbit to look curved. */
+/** Enough for a tight spiral to look curved. */
 const TAIL_SEGMENTS = 12;
 
 // Motion trail tuning, relative to the core radius.
@@ -216,7 +216,7 @@ export class Orb {
 
     this.haloMaterial = new THREE.MeshBasicMaterial({ map: getGlowTexture(), color: style.color, ...ADDITIVE });
     this.halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.haloMaterial);
-    this.aura = new Aura(style.particleMode, style.particle);
+    this.aura = new Aura(style.aura, style.particle);
 
     this.core = shaderQuad(CORE_FRAGMENT, {
       uColor: { value: new THREE.Color(style.color) },
@@ -227,8 +227,11 @@ export class Orb {
       uSeed: { value: Math.random() * 50 },
     });
 
-    this.particles = new Streaks(style.particleCount, style.particle, PARTICLE_MOTION[style.particleMode], TAIL_SEGMENTS, {
+    this.particles = new Streaks(style.particleCount, style.particle, SPIRAL_MOTION, TAIL_SEGMENTS, {
       uSpread: { value: style.spread },
+      uOutward: { value: style.outward },
+      uLife: { value: style.life },
+      uTilt: { value: style.tilt },
     });
 
     [this.halo, this.aura.mesh, this.core, this.particles.mesh].forEach((object, order) => {
