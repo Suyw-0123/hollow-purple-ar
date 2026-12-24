@@ -137,6 +137,7 @@ silent switch on, there is no sound.
   flicks are missed, lower them and watch `speed` in the stats while flicking.
 - `particleSpeed` and `particleTailMs` set how fast the light streaks move and how long
   they are. Streaks cover a fixed time, so faster ones are also longer.
+- `particleRadius` sets how far the streaks, ripples and bolts reach around an orb.
 - `outward` in each orb's style (`fx/orb.ts`) is the chance that a streak goes out rather
   than in: 0 for blue, 1 for red and 0.5 for purple.
 - `flightLift` sets how far upward the projectile flies (0 = straight into the scene).

@@ -266,8 +266,9 @@ export class Orb {
    * @param time        Effect clock in seconds.
    * @param pixelRatio  Renderer pixel ratio (trail point sizes are in device pixels).
    * @param depth       Camera distance to the z = 0 plane.
+   * @param reach       Size of the field around the core, relative to the style.
    */
-  update(time: number, pixelRatio: number, depth: number, frame: ParticleFrame): void {
+  update(time: number, pixelRatio: number, depth: number, frame: ParticleFrame, reach: number): void {
     const visible = this.opacity > 0.003;
     this.group.visible = visible;
     if (this.trail) {
@@ -301,10 +302,11 @@ export class Orb {
     this.haloMaterial.color.copy(this.haloColor).multiplyScalar(intensity * 1.25);
     this.haloMaterial.opacity = 0.9 * this.opacity;
 
-    this.aura.update(time, this.opacity);
+    this.aura.update(time, this.opacity, reach);
     // The first thing to go on a phone that struggles.
     this.aura.mesh.visible = frame.quality >= 0.5;
 
+    this.particles.uniforms.uSpread.value = s.spread * reach;
     this.particles.uniforms.uOpacity.value = this.opacity * Math.min(1.5, this.boost);
     this.particles.update(time, s.particleSize * this.group.scale.x, frame);
   }

@@ -63,6 +63,8 @@ export const config = {
   particleSpeed: 4.5,
   /** How much of its recent path each particle's streak covers. Only the streak is drawn. */
   particleTailMs: 200,
+  /** Size of the streaks, ripples and bolts around an orb (1 = the reach set in its style). */
+  particleRadius: 0.7,
 
   // --- Effect layout (in palms, i.e. multiples of the on-screen palm size) -----
   /** Distance from a fingertip to its orb's center, measured along the finger. */
@@ -111,4 +113,5 @@ export const tunables: readonly Tunable[] = [
   { key: 'flightLift', min: 0, max: 0.6, step: 0.01 },
   { key: 'particleSpeed', min: 0.2, max: 10, step: 0.1 },
   { key: 'particleTailMs', min: 0, max: 500, step: 10 },
+  { key: 'particleRadius', min: 0.3, max: 1.5, step: 0.05 },
 ];

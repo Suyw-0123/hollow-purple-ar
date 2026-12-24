@@ -23,7 +23,7 @@ const LIGHTNING = /* glsl */ `
   float beat(float clock, float id) { return mod(floor(clock), 89.0) * 7.0 + id * 31.0; }
 `;
 
-/** How far an aura reaches, in core radii. */
+/** How far an aura reaches at full size, in core radii. */
 const AURA_REACH = 3.2;
 
 const RIPPLES = /* glsl */ `
@@ -104,10 +104,11 @@ export class Aura {
       `,
       { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uOpacity: { value: 0 } },
     );
-    this.mesh.scale.setScalar(AURA_REACH);
   }
 
-  update(time: number, opacity: number): void {
+  /** @param reach  Size relative to AURA_REACH. */
+  update(time: number, opacity: number, reach: number): void {
+    this.mesh.scale.setScalar(AURA_REACH * reach);
     this.mesh.material.uniforms.uTime.value = time;
     this.mesh.material.uniforms.uOpacity.value = opacity;
   }

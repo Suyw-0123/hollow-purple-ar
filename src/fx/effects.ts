@@ -149,7 +149,7 @@ export class Effects {
 
     const { pixelRatio, depth } = this.fx;
     const particles = { speed: this.cfg.particleSpeed, tail: this.cfg.particleTailMs / 1000, quality };
-    for (const orb of [this.blue, this.red, this.purple]) orb.update(time, pixelRatio, depth, particles);
+    for (const orb of [this.blue, this.red, this.purple]) orb.update(time, pixelRatio, depth, particles, this.cfg.particleRadius);
     this.updateArc(time, state);
     this.updateOmen(now, state, enteredAt);
     this.ring.update(now);
