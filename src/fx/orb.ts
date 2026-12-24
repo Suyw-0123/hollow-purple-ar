@@ -178,9 +178,8 @@ const SPIRAL_MOTION = /* glsl */ `
 
   void look(out float alpha, out float heat, out float size) {
     float p = phase(0.0);
-    alpha = scatters()
-      ? smoothstep(0.0, 0.08, p) * (1.0 - p * p)
-      : smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.85, 1.0, p));
+    // Lives last well under half a second, so most of each one goes to fading in and out.
+    alpha = smoothstep(0.0, 0.35, p) * (1.0 - smoothstep(0.55, 1.0, p));
     heat = aSeed.z;
     size = 0.45 + aSeed.z * 0.9;
   }
